@@ -1,6 +1,6 @@
 import axios from "axios";
 import type { AxiosRequestConfig } from "axios";
-import { translate } from "platform-core";
+import { translate, withRetry } from "platform-core";
 import roleMessages from "../screens/roles.messages";
 import messages from "./api.messages";
 
@@ -24,11 +24,16 @@ export class ApiError extends Error {
 export async function apiRequest<T>(path: string, accessToken: string, config?: AxiosRequestConfig): Promise<T> {
   const url = `${API_BASE_URL}${API}${path}`;
   try {
-    const response = await axios.request<T>({
-      url,
-      ...config,
-      headers: { "Content-Type": "application/json", Authorization: `Bearer ${accessToken}`, ...config?.headers },
-    });
+    // 503 (and 502/504 for GET) while the backend restarts on a deploy: send again.
+    const response = await withRetry(
+      () =>
+        axios.request<T>({
+          url,
+          ...config,
+          headers: { "Content-Type": "application/json", Authorization: `Bearer ${accessToken}`, ...config?.headers },
+        }),
+      config?.method ?? "GET",
+    );
     return (response.status === 204 ? undefined : response.data) as T;
   } catch (error) {
     if (!axios.isAxiosError(error)) throw error;
@@ -39,7 +44,9 @@ export async function apiRequest<T>(path: string, accessToken: string, config?: 
       ? Object.values(body.field_errors).flat().join(" ")
       : typeof body?.message === "string"
         ? body.message
-        : translate(messages, "requestFailed", { url, status });
+        : status === 502 || status === 503 || status === 504
+          ? translate(messages, "unavailable")
+          : translate(messages, "requestFailed", { url, status });
     throw new ApiError(message, status);
   }
 }
@@ -168,9 +175,11 @@ export interface PublicInvitation {
 export async function getPublicInvitation(token: string): Promise<PublicInvitation> {
   const url = `${API_BASE_URL}${API}/org-invitations/token/${encodeURIComponent(token)}/public`;
   try {
-    return (await axios.get<PublicInvitation>(url)).data;
+    return (await withRetry(() => axios.get<PublicInvitation>(url), "GET")).data;
   } catch (error) {
     if (axios.isAxiosError(error) && error.response?.status === 404) throw new ApiError(translate(messages, "invitationInvalid"), 404);
+    if (axios.isAxiosError(error) && error.response && [502, 503, 504].includes(error.response.status))
+      throw new ApiError(translate(messages, "unavailable"), error.response.status);
     throw error;
   }
 }
