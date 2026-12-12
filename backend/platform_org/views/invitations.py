@@ -31,7 +31,7 @@ from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from core_api.system import check_org_limit, send_email
+from core_api.system import app_name, check_org_limit, send_email
 from core_api.viewsets import BaseViewSet
 from platform_org.directory import account_exists, email_of, lookup_users
 from platform_org.membership import active_memberships, managed_org_ids, member_org_ids, role_in
@@ -96,7 +96,7 @@ def _email_invitation(request, invitation: OrgInvitation) -> None:
     send_email(
         invitation.email,
         f"{inviter} invited you to {invitation.org.name}",
-        f"Hi,\n\n{inviter} invited you to join {invitation.org.name} on GoalNexa as {invitation.role}.\n\n"
+        f"Hi,\n\n{inviter} invited you to join {invitation.org.name} on {app_name()} as {invitation.role}.\n\n"
         f"Open the invitation:\n\n{url}\n\nIt expires on {invitation.expires_at:%B %d, %Y}.",
         kind="org_invitation",
     )
